@@ -148,4 +148,135 @@ defmodule OCI.PlugTest do
       assert blob_location == "/v2/myimage/blobs/#{empty_digest}"
     end
   end
+
+  describe "Docker-Content-Digest" do
+    setup %{conn: conn} do
+      layer = "hello world"
+      config = "{}"
+      layer_digest = digest(layer)
+      config_digest = digest(config)
+
+      assert push_blob(conn, "myimage", layer).status == 201
+      assert push_blob(conn, "myimage", config).status == 201
+
+      manifest =
+        Jason.encode!(%{
+          "schemaVersion" => 2,
+          "mediaType" => "application/vnd.oci.image.manifest.v1+json",
+          "config" => %{
+            "mediaType" => "application/vnd.oci.empty.v1+json",
+            "digest" => config_digest,
+            "size" => 2
+          },
+          "layers" => [%{"mediaType" => "text/plain", "digest" => layer_digest, "size" => 11}]
+        })
+
+      put = push_manifest(conn, "myimage", "latest", manifest)
+
+      %{put: put, manifest: manifest, layer_digest: layer_digest}
+    end
+
+    test "PUT of a manifest returns the manifest digest", %{put: put, manifest: manifest} do
+      assert put.status == 201
+      assert get_resp_header(put, "docker-content-digest") == [digest(manifest)]
+    end
+
+    test "GET of a manifest by tag and by digest returns the digest of the body", %{
+      conn: conn,
+      manifest: manifest
+    } do
+      for reference <- ["latest", digest(manifest)] do
+        resp = get(conn, "/myimage/manifests/#{reference}")
+
+        assert resp.status == 200
+        assert resp.resp_body == manifest
+        assert get_resp_header(resp, "docker-content-digest") == [digest(resp.resp_body)]
+        assert get_resp_header(resp, "content-length") == ["#{byte_size(manifest)}"]
+      end
+    end
+
+    test "HEAD of a manifest by tag and by digest returns digest, type and length", %{
+      conn: conn,
+      manifest: manifest
+    } do
+      for reference <- ["latest", digest(manifest)] do
+        resp = head(conn, "/myimage/manifests/#{reference}")
+
+        assert resp.status == 200
+        assert resp.resp_body == ""
+        assert get_resp_header(resp, "docker-content-digest") == [digest(manifest)]
+        assert get_resp_header(resp, "content-length") == ["#{byte_size(manifest)}"]
+
+        assert get_resp_header(resp, "content-type") == [
+                 "application/vnd.oci.image.manifest.v1+json"
+               ]
+      end
+    end
+
+    test "HEAD of a missing manifest returns 404", %{conn: conn} do
+      resp = head(conn, "/myimage/manifests/missing")
+
+      assert resp.status == 404
+      assert get_resp_header(resp, "docker-content-digest") == []
+    end
+
+    test "GET of a blob returns its digest and length", %{conn: conn} do
+      resp = get(conn, "/myimage/blobs/#{digest("hello world")}")
+
+      assert resp.status == 200
+      assert resp.resp_body == "hello world"
+
+      assert get_resp_header(resp, "docker-content-digest") == [
+               "sha256:b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+             ]
+
+      assert get_resp_header(resp, "content-length") == ["11"]
+    end
+
+    test "HEAD of a blob returns its digest and length", %{conn: conn} do
+      resp = head(conn, "/myimage/blobs/#{digest("hello world")}")
+
+      assert resp.status == 200
+      assert resp.resp_body == ""
+
+      assert get_resp_header(resp, "docker-content-digest") == [
+               "sha256:b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+             ]
+
+      assert get_resp_header(resp, "content-length") == ["11"]
+    end
+
+    test "HEAD of a missing blob returns 404", %{conn: conn} do
+      resp = head(conn, "/myimage/blobs/#{digest("missing")}")
+
+      assert resp.status == 404
+      assert get_resp_header(resp, "docker-content-digest") == []
+    end
+  end
+
+  defp push_blob(conn, repo, content) do
+    conn
+    |> put_req_header("content-type", "application/octet-stream")
+    |> parse_and_call(:post, "/#{repo}/blobs/uploads/?digest=#{digest(content)}", content)
+  end
+
+  defp push_manifest(conn, repo, reference, manifest) do
+    conn
+    |> put_req_header("content-type", "application/vnd.oci.image.manifest.v1+json")
+    |> parse_and_call(:put, "/#{repo}/manifests/#{reference}", manifest)
+  end
+
+  defp parse_and_call(conn, method, path, body) do
+    parsers =
+      Plug.Parsers.init(
+        parsers: [OCI.Plug.Parser, :json],
+        pass: ["*/*"],
+        json_decoder: Jason
+      )
+
+    conn
+    |> Plug.Adapters.Test.Conn.conn(method, path, body)
+    |> Plug.Parsers.call(parsers)
+    |> OCI.Plug.call(conn.assigns.oci_opts)
+  end
 end

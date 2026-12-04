@@ -42,7 +42,7 @@ defmodule OCI.Storage.Adapter do
   @type error_details_t :: map()
 
   @doc """
-  Checks if a blob exists in the repository and returns its size if found.
+  Checks if a blob exists in the repository.
   """
   @callback blob_exists?(
               storage :: t(),
@@ -51,6 +51,21 @@ defmodule OCI.Storage.Adapter do
               ctx :: OCI.Context.t()
             ) ::
               boolean()
+
+  @doc """
+  Returns the size in bytes of a blob without reading its content.
+
+  The registry answers `HEAD /v2/<name>/blobs/<digest>` with this size as the
+  `Content-Length` header.
+  """
+  @callback blob_size(
+              storage :: t(),
+              repo :: Registry.repo_t(),
+              digest :: Registry.digest_t(),
+              ctx :: OCI.Context.t()
+            ) ::
+              {:ok, size :: non_neg_integer()}
+              | {:error, :BLOB_UNKNOWN, error_details_t}
 
   @doc """
   Cancels an ongoing blob upload session.

@@ -199,6 +199,10 @@ defmodule OCI.Registry do
     adapter(storage).blob_exists?(storage, repo, digest, ctx)
   end
 
+  def blob_size(%{storage: storage}, repo, digest, ctx) do
+    adapter(storage).blob_size(storage, repo, digest, ctx)
+  end
+
   def get_blob(%{storage: storage}, repo, digest, ctx) do
     with :ok <- ensure_repo_exists(storage, repo, ctx) do
       adapter(storage).get_blob(storage, repo, digest, ctx)

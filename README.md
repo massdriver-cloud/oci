@@ -24,6 +24,20 @@ This library is under heavy active development as we extract it from the [Massdr
 - Compatible with Docker CLI and ORAS tools
 - Support for various repository naming conventions (`nginx`, `hexpm/elixir`, `big-corp/big-team/big-project`)
 
+## Content Digests
+
+The registry sends `Docker-Content-Digest` on these responses:
+
+| Request | `Docker-Content-Digest` | Other headers |
+|---|---|---|
+| `GET /v2/<name>/manifests/<reference>` | sha256 of the returned manifest bytes | `Content-Type`, `Content-Length` |
+| `HEAD /v2/<name>/manifests/<reference>` | sha256 of the manifest bytes | `Content-Type`, `Content-Length` of the manifest |
+| `GET /v2/<name>/blobs/<digest>` | the requested digest | `Content-Length` |
+| `HEAD /v2/<name>/blobs/<digest>` | the requested digest | `Content-Length` of the blob |
+| `PUT /v2/<name>/manifests/<reference>` (201) | the digest of the uploaded manifest | `Location` |
+
+The header on GET and HEAD is a MUST in distribution-spec `main` ([opencontainers/distribution-spec#595](https://github.com/opencontainers/distribution-spec/pull/595)) and a SHOULD in v1.1.1. `Content-Length` on HEAD is a MUST in `main` and a SHOULD in v1.1.1. Clients such as `oras resolve` and `crane digest` resolve a tag with a HEAD request and fail without the header.
+
 ## Repository Naming
 
 This registry supports the standard OCI repository naming convention with strict `namespace/name`, `org/team/project`, or whatever wild ass `/` party you can dream up.

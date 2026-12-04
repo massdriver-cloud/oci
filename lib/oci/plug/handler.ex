@@ -217,17 +217,22 @@ defmodule OCI.Plug.Handler do
     end
   end
 
+  # Cowboy replaces Content-Length with the size of the body passed to send_resp, so an
+  # empty HEAD reply would say 0. Starting a streamed reply keeps the header as set.
   defp dispatch(%{method: "HEAD"} = conn, :blobs, registry, repo, digest, ctx) do
-    if Registry.blob_exists?(registry, repo, digest, ctx) do
-      conn |> send_resp(200, "")
-    else
-      {:error, :BLOB_UNKNOWN, %{blob: digest}}
+    with {:ok, size} <- Registry.blob_size(registry, repo, digest, ctx) do
+      conn
+      |> put_resp_header("docker-content-digest", digest)
+      |> put_resp_header("content-length", "#{size}")
+      |> send_chunked(200)
     end
   end
 
+  # Blobs are addressed by digest, so the requested digest is the digest of the body.
   defp dispatch(%{method: "GET"} = conn, :blobs, registry, repo, digest, ctx) do
     with {:ok, content} <- Registry.get_blob(registry, repo, digest, ctx) do
       conn
+      |> put_resp_header("docker-content-digest", digest)
       |> put_resp_header("content-length", "#{byte_size(content)}")
       |> send_resp(200, content)
     end
@@ -284,23 +289,21 @@ defmodule OCI.Plug.Handler do
       conn
       |> maybe_set_oci_subject(manifest)
       |> put_resp_header("location", Registry.manifests_reference_path(repo, reference))
+      |> put_resp_header("docker-content-digest", manifest_digest)
       |> send_resp(201, "")
     end
   end
 
-  defp dispatch(%{method: "GET"} = conn, :manifests, registry, repo, reference, ctx) do
+  # HEAD passes the manifest as the body so servers that derive Content-Length from
+  # the body (Cowboy) send the manifest's size. Plug adapters drop the body on HEAD.
+  defp dispatch(%{method: method} = conn, :manifests, registry, repo, reference, ctx)
+       when method in ["GET", "HEAD"] do
     with {:ok, manifest, content_type} <- Registry.get_manifest(registry, repo, reference, ctx) do
       conn
       |> put_resp_header("content-type", content_type)
+      |> put_resp_header("docker-content-digest", "sha256:" <> Registry.sha256(manifest))
+      |> put_resp_header("content-length", "#{byte_size(manifest)}")
       |> send_resp(200, manifest)
-    end
-  end
-
-  defp dispatch(%{method: "HEAD"} = conn, :manifests, registry, repo, reference, ctx) do
-    if Registry.manifest_exists?(registry, repo, reference, ctx) do
-      conn |> send_resp(200, "")
-    else
-      {:error, :MANIFEST_UNKNOWN, %{repo: repo, reference: reference}}
     end
   end
 

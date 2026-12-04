@@ -43,6 +43,14 @@ defmodule OCI.Storage.Local do
   end
 
   @impl true
+  def blob_size(storage, repo, digest, _ctx) do
+    case File.stat(digest_path(storage, repo, digest)) do
+      {:ok, %File.Stat{size: size}} -> {:ok, size}
+      {:error, _} -> {:error, :BLOB_UNKNOWN, %{repo: repo, digest: digest}}
+    end
+  end
+
+  @impl true
   def cancel_blob_upload(storage, repo, uuid, ctx) do
     upload_dir = upload_dir(storage, repo, uuid)
 
